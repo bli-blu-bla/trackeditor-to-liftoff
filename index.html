@@ -267,6 +267,7 @@
       <li>Fahnen bekommen ein großes Vorbeiflug-Feld neben der Stange.</li>
       <li>Die Durchflug-Reihenfolge wird zum Rennen (Start = Ziel am ersten Gate).</li>
       <li>Flugpfad und Feldgrenze als Hütchen, Säulen bekannter Hallen als Blöcke.</li>
+      <li>Jedes Gate ist eine eigene Collection (dazu Start, Flugpfad, Säulen, Feldgrenze) – im Liftoff-Editor lässt es sich so als Ganzes auswählen und verschieben.</li>
     </ul>
     <h3>Liftoff-Strecken ansehen</h3>
     <p>Eine <b>.track</b> öffnen – gern zusammen mit der passenden <b>.race</b>. Dann zeigen Nummern und Pfeile die Rennreihenfolge. Workshop-Strecken liegen im Steam-Ordner unter <code>steamapps/workshop/content/1432320/</code> – zum Ansehen einfach von dort öffnen, nichts verschieben oder ändern.</p>
@@ -683,7 +684,12 @@ function convertTrackbuilder(json, opt) {
   const items = [], warn = [], cpByOpening = new Map();
   const th = opt.thickness;
 
-  const add = (it) => { it.inst = rid(); items.push(it); return it; };
+  // Collections: jedes Gate und jede Gruppe (Start, Flugpfad, …) bekommt eine eigene,
+  // damit man sie im Liftoff-Editor als Ganzes auswählen und verschieben kann.
+  const collections = [];
+  let coll = '';
+  const useColl = (name) => { coll = rid(); collections.push({ id: coll, name }); };
+  const add = (it) => { it.inst = rid(); it.coll = coll; items.push(it); return it; };
   const box = (gm, x, y, z, sx, sy, sz, skin = FRAME_SKIN, local = null) => {
     const m = gm.clone().multiply(local ?? T(x, y, z));
     add({ kind: 'shape', id: 'CubeResize01', skin, ...toUnity(m), dims: new THREE.Vector3(r5(sx), r5(sy), r5(sz)) });
@@ -708,8 +714,10 @@ function convertTrackbuilder(json, opt) {
   };
 
   const gatesById = new Map();
-  for (const g of t.gates) {
+  const gateNo = String(t.gates.length).length;
+  t.gates.forEach((g, gi) => {
     gatesById.set(g.id, g);
+    useColl(`Gate ${String(gi + 1).padStart(gateNo, '0')} · ${g.name || g.type}`);
     const gm = gateMatrix(g);
     const side = hGateSide(g.id);
     switch (g.type) {
@@ -777,7 +785,7 @@ function convertTrackbuilder(json, opt) {
         if (g.type !== 'hurdle') ropeEdge(P(-w, h), P(w, h), skin); // Hürde ist oben offen
       }
     }
-  }
+  });
 
   // ---- Reihenfolge ----
   const visits = [];
@@ -793,6 +801,7 @@ function convertTrackbuilder(json, opt) {
   // ---- Startpunkt vor dem ersten Gate ----
   let spawnInst = '';
   if (visits.length) {
+    useColl('Start');
     const v = visits[0];
     const flat = new THREE.Vector3(v.dir.x, 0, v.dir.z).normalize();
     const P = v.center.clone().addScaledVector(flat, -2.5).setY(0.05);
@@ -817,17 +826,19 @@ function convertTrackbuilder(json, opt) {
     const vid = t.venueId ?? json.config?.venueId ?? json.venueId;
     const pillars = (VENUES[vid]?.obstacles ?? []);
     const pts = groundPath(flightPathCurves(visits), pillars);
-    if (pts.length > 1) spline(pts, '', 0.5);
+    if (pts.length > 1) { useColl('Flugpfad'); spline(pts, '', 0.5); }
   }
   const venueId = t.venueId ?? json.config?.venueId ?? json.venueId;
   const venue = venueId ? VENUES[venueId] : null;
   if (venueId && !venue) warn.push(`Feld-Vorlage „${venueId}“ ist unbekannt – keine Säulen/Hindernisse übernommen.`);
-  if (venue) { // Säulen kommen allein über die venueId: bekannte Halle → ja, keine/unbekannte → nein
+  if (venue?.obstacles?.length) { // Säulen kommen allein über die venueId: bekannte Halle → ja, keine/unbekannte → nein
+    useColl('Säulen');
     for (const o of venue.obstacles) box(new THREE.Matrix4(), o.x, (o.elevation ?? 0) + o.height / 2, o.z, o.width, o.height, o.depth, PILLAR_SKIN);
   }
   const field = t.fieldSize ?? json.config?.fieldSize ?? venue?.fieldSize;
   if (opt.field && field?.width && field?.height) {
     const w = field.width / 2, h = field.height / 2;
+    useColl('Feldgrenze');
     const c = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, z]) => new THREE.Vector3(x, 0, z));
     for (let i = 0; i < 4; i++) spline([c[i], c[(i + 1) % 4]], 'red', 0.5);
   }
@@ -835,7 +846,7 @@ function convertTrackbuilder(json, opt) {
   // ---- XML ----
   const trackId = uuid(), raceId = uuid();
   const name = (opt.name || '').trim() || t.name || 'Trackbuilder Strecke';
-  const trackXml = buildTrackXml({ trackId, name, env: opt.environment, items });
+  const trackXml = buildTrackXml({ trackId, name, env: opt.environment, items, collections });
   const raceXml = buildRaceXml({ raceId, trackId, name, laps: opt.laps, spawnInst, visits });
   const counts = items.reduce((c, it) => (c[it.id] = (c[it.id] || 0) + 1, c), {});
   return { trackId, raceId, trackXml, raceXml, trackFile: `${trackId}_0001.track`, raceFile: `${raceId}_0001.race`, warn, counts, visits: visits.length, name, venue: venue ? { id: venueId, name: venue.name, n: venue.obstacles.length } : null, venueId: venueId ?? null };
@@ -847,7 +858,7 @@ const BP_TYPE = { shape: 'TrackBlueprintFlexibleShape', flag: 'TrackBlueprintFla
 
 function blueprintXml(it) {
   const i = '    ', j = i + '  ';
-  let s = `${i}<TrackBlueprint xsi:type="${BP_TYPE[it.kind]}">\n${j}<itemID>${it.id}</itemID>\n${j}<instanceID>${it.inst}</instanceID>\n${j}<collectionID />\n`;
+  let s = `${i}<TrackBlueprint xsi:type="${BP_TYPE[it.kind]}">\n${j}<itemID>${it.id}</itemID>\n${j}<instanceID>${it.inst}</instanceID>\n${j}` + (it.coll ? `<collectionID>${it.coll}</collectionID>\n` : '<collectionID />\n');
   s += it.skin ? `${j}<skin>${it.skin}</skin>\n` : `${j}<skin />\n`;
   s += xv('position', it.pos, j) + xv('rotation', it.rot, j);
   if (it.dims) s += xv('dimensions', it.dims, j);
@@ -875,7 +886,23 @@ const XML_HEAD = '<?xml version="1.0" encoding="utf-8"?>\n';
 const XMLNS = 'xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"';
 const GAME_VERSION = '1.0.6';
 
-function buildTrackXml({ trackId, name, env, items }) {
+const collectionXml = (name, id) => `    <TrackItemCollection>
+      <displayName>${xesc(name)}</displayName>
+      ${id ? `<id>${id}</id>` : '<id />'}
+      <color>
+        <Array>
+          <float>1</float>
+          <float>1</float>
+          <float>1</float>
+          <float>1</float>
+        </Array>
+      </color>
+      <active>true</active>
+      <collideWithCamera>true</collideWithCamera>
+    </TrackItemCollection>
+`;
+
+function buildTrackXml({ trackId, name, env, items, collections = [] }) {
   return XML_HEAD + `<Track ${XMLNS}>
   <gameVersion>${GAME_VERSION}</gameVersion>
   <localID>
@@ -908,21 +935,7 @@ function buildTrackXml({ trackId, name, env, items }) {
     <photomakerDutchAngle>0</photomakerDutchAngle>
   </trackBuilderSettings>
   <collections>
-    <TrackItemCollection>
-      <displayName>Default</displayName>
-      <id />
-      <color>
-        <Array>
-          <float>1</float>
-          <float>1</float>
-          <float>1</float>
-          <float>1</float>
-        </Array>
-      </color>
-      <active>true</active>
-      <collideWithCamera>true</collideWithCamera>
-    </TrackItemCollection>
-  </collections>
+${collectionXml('Default', '') + collections.map(c => collectionXml(c.name, c.id)).join('')}  </collections>
   <blueprints>
 ${items.map(blueprintXml).join('')}  </blueprints>
   <hideDefaultSpawnpoint>true</hideDefaultSpawnpoint>

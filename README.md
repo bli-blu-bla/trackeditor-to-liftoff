@@ -31,6 +31,8 @@ die Rennreihenfolge mit Nummern und Pfeilen.
 - ein Rennen (`.race`) aus der Durchflug-Reihenfolge, mit Start und Ziel am ersten Gate
 - Startpunkt, Pilotposition, Flugpfad und Feldgrenze als Hütchen
 - die Säulen bekannter Hallen, derzeit „Last OG3“
+- eine Collection pro Gate (dazu Start, Flugpfad, Säulen und Feldgrenze), damit sich Gates im
+  Liftoff-Editor als Ganzes auswählen und verschieben lassen
 
 ## Bekannte Grenzen
 
