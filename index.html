@@ -1,0 +1,1359 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liftoff Track Converter</title>
+<meta name="description" content="FPV-Trackbuilder-Strecken (JSON) in Liftoff: Micro Drones umwandeln und Liftoff-Strecken im Browser in 3D ansehen.">
+<meta name="theme-color" content="#0e1116">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e1116'/%3E%3Crect x='7' y='8' width='18' height='16' rx='2' fill='none' stroke='%2337d67a' stroke-width='3'/%3E%3Cpath d='M4 27h24' stroke='%235b8cff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg:#0e1116; --bg2:#12161d; --card:#171c24; --card2:#1d232d; --line:#262d39; --line2:#323b4a;
+    --fg:#e8ebf1; --mut:#929bab; --dim:#677082;
+    --acc:#5b8cff; --acc2:#7aa2ff; --ok:#37d67a; --warn:#ffb547; --err:#ff6b6b;
+    --r:12px; --side:360px; --top:56px;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--fg);
+    font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif; -webkit-font-smoothing:antialiased; }
+  button, input, select { font:inherit; color:inherit; }
+  a { color:var(--acc2); text-decoration:none; } a:hover { text-decoration:underline; }
+  code { font-family:var(--mono); font-size:12px; background:var(--bg); border:1px solid var(--line); padding:1px 5px; border-radius:5px; word-break:break-all; }
+  kbd { font-family:var(--mono); font-size:11px; border:1px solid var(--line2); border-bottom-width:2px; border-radius:4px; padding:0 4px; color:var(--fg); }
+
+  /* ---------- Kopfzeile ---------- */
+  #top { position:fixed; inset:0 0 auto 0; height:var(--top); display:flex; align-items:center; gap:12px; padding:0 14px 0 16px;
+    background:rgba(14,17,22,.9); border-bottom:1px solid var(--line); backdrop-filter:blur(10px); z-index:20; }
+  .brand { display:flex; align-items:center; gap:10px; min-width:0; }
+  .brand svg { flex:none; }
+  .brand b { display:block; font-size:15px; letter-spacing:.01em; white-space:nowrap; }
+  .brand span { display:block; font-size:12px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .spacer { flex:1; }
+  #filechip { display:none; align-items:center; gap:6px; max-width:32vw; padding:4px 10px; border:1px solid var(--line); border-radius:99px;
+    color:var(--mut); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #filechip.on { display:inline-flex; }
+  #filechip i { width:7px; height:7px; border-radius:50%; background:var(--ok); flex:none; }
+
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; padding:0 14px; border-radius:9px;
+    border:1px solid var(--line2); background:var(--card2); cursor:pointer; font-weight:600; white-space:nowrap; transition:background .15s, border-color .15s, transform .05s; }
+  .btn:hover { background:#252c38; border-color:#3d4859; }
+  .btn:active { transform:translateY(1px); }
+  .btn:focus-visible, .icon:focus-visible, input:focus-visible, summary:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  .btn.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .btn.primary:hover { background:var(--acc2); border-color:var(--acc2); }
+  .icon { width:36px; height:36px; display:inline-grid; place-items:center; border-radius:9px; border:1px solid var(--line2); background:var(--card2); cursor:pointer; color:var(--mut); }
+  .icon:hover { color:var(--fg); background:#252c38; }
+
+  /* ---------- Hauptbereich ---------- */
+  #main { position:fixed; inset:var(--top) 0 0 0; display:flex; }
+  #side { width:var(--side); flex:none; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:12px;
+    background:var(--bg2); border-right:1px solid var(--line); scrollbar-width:thin; scrollbar-color:var(--line2) transparent; }
+  body.empty #side, body.noside #side { display:none; }
+  #view { position:relative; flex:1; min-width:0; }
+  #view canvas { display:block; width:100%; height:100%; outline:none; }
+
+  /* ---------- Karten ---------- */
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:14px; }
+  .card:empty { display:none; }
+  .card h2 { display:flex; align-items:center; gap:8px; margin:0 0 12px; font-size:13px; font-weight:650; letter-spacing:.01em; }
+  .card h2 .sub { margin-left:auto; font-weight:500; color:var(--dim); font-size:12px; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card h3 { margin:14px 0 8px; font-size:11px; font-weight:650; color:var(--dim); text-transform:uppercase; letter-spacing:.07em; }
+  .card.hero { border-color:#2d3b5c; background:linear-gradient(180deg,#1a2233,var(--card) 70%); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--acc); flex:none; }
+
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .stat { background:var(--bg2); border:1px solid var(--line); border-radius:9px; padding:8px 10px; min-width:0; }
+  .stat b { display:block; font-size:17px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stat b.sm { font-size:14px; line-height:25px; }
+  .stat span { display:block; font-size:11px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:12px 0 0; font-size:13px; }
+  dt { color:var(--mut); } dd { margin:0; word-break:break-word; text-align:right; }
+
+  /* ---------- Formular ---------- */
+  .field { display:flex; flex-direction:column; gap:5px; margin-bottom:10px; }
+  .field > span { font-size:12px; color:var(--mut); }
+  .inline { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:5px 0; font-size:13px; }
+  .inline > span { color:var(--fg); }
+  .inline small { display:block; color:var(--dim); font-size:11px; }
+  input[type=text], input[type=number] { height:34px; width:100%; padding:0 10px; background:var(--bg); border:1px solid var(--line2); border-radius:8px; outline:none; transition:border-color .15s; }
+  input[type=text]:focus, input[type=number]:focus { border-color:var(--acc); }
+  .inline input[type=number] { width:78px; text-align:right; font-variant-numeric:tabular-nums; }
+  .pair { display:flex; gap:6px; } .pair input { width:66px !important; }
+
+  .switch { position:relative; flex:none; width:36px; height:21px; }
+  .switch input { position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; z-index:1; }
+  .switch i { position:absolute; inset:0; border-radius:99px; background:#2a3140; border:1px solid var(--line2); transition:background .15s; }
+  .switch i::after { content:""; position:absolute; top:2px; left:2px; width:15px; height:15px; border-radius:50%; background:#c9cfdb; transition:transform .15s, background .15s; }
+  .switch input:checked + i { background:var(--acc); border-color:var(--acc); }
+  .switch input:checked + i::after { transform:translateX(15px); background:#fff; }
+  .switch input:focus-visible + i { outline:2px solid var(--acc); outline-offset:2px; }
+  label.inline { cursor:pointer; }
+
+  details { border-top:1px solid var(--line); margin-top:10px; }
+  #stats { padding:4px 14px 10px; } #stats > details { border:0; margin:0; }
+  details > summary { list-style:none; cursor:pointer; padding:10px 0 2px; font-size:13px; color:var(--mut); display:flex; align-items:center; gap:6px; user-select:none; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary::before { content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:4px; }
+  details[open] > summary::before { transform:rotate(45deg); }
+  details > summary:hover { color:var(--fg); }
+  details > .in { padding-top:8px; }
+
+  .download { width:100%; height:auto; min-height:52px; padding:9px 14px; margin-top:12px; flex-direction:column; gap:1px;
+    background:var(--ok); border-color:var(--ok); color:#06210f; }
+  .download:hover { background:#4ee38c; border-color:#4ee38c; }
+  .download small { font-weight:500; font-size:11px; opacity:.75; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  ol.steps { margin:6px 0 0; padding-left:20px; font-size:13px; color:var(--mut); } ol.steps li { margin:5px 0; } ol.steps b { color:var(--fg); font-weight:600; }
+
+  .seg { display:inline-flex; background:var(--bg); border:1px solid var(--line2); border-radius:8px; padding:2px; gap:2px; }
+  .seg label { position:relative; cursor:pointer; }
+  .seg input { position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; }
+  .seg span { display:block; padding:4px 8px; border-radius:6px; font-size:12px; color:var(--mut); font-variant-numeric:tabular-nums; }
+  .seg input:checked + span { background:var(--acc); color:#fff; }
+  .seg input:focus-visible + span { outline:2px solid var(--acc); outline-offset:1px; }
+  .venue { display:flex; flex-direction:column; gap:1px; margin-top:8px; padding:8px 10px; border-radius:9px; background:var(--bg2); border:1px solid var(--line); font-size:13px; }
+  .venue span { color:var(--dim); font-size:11px; }
+  .callout { border-radius:10px; padding:9px 12px; font-size:12.5px; margin-top:10px; border:1px solid; }
+  .callout.warn { color:#ffd391; background:rgba(255,181,71,.08); border-color:rgba(255,181,71,.3); }
+  .callout.err { color:#ffb0b0; background:rgba(255,107,107,.08); border-color:rgba(255,107,107,.35); margin:0; }
+  .callout:empty { display:none; }
+  .muted { color:var(--mut); font-size:12px; }
+
+  /* ---------- Ebenen & Bauteile ---------- */
+  #toggles .tg { display:flex; align-items:center; gap:10px; padding:5px 0; font-size:13px; cursor:pointer; }
+  #toggles .tg .sw { width:10px; height:10px; border-radius:3px; flex:none; }
+  #toggles .tg .cnt { margin-left:auto; color:var(--dim); font-variant-numeric:tabular-nums; font-size:12px; }
+  #toggles .tg.off { color:var(--dim); } #toggles .tg.off .sw { opacity:.3; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:12.5px; }
+  td { padding:3px 0; border-bottom:1px solid var(--line); } tr:last-child td { border:0; }
+  td:last-child { text-align:right; color:var(--mut); } td.unk { color:var(--warn); }
+
+  #foot { margin-top:auto; padding:6px 4px 2px; font-size:11.5px; color:var(--dim); line-height:1.6; }
+
+  /* ---------- Ansicht ---------- */
+  #viewtools { position:absolute; top:12px; right:12px; display:flex; gap:6px; }
+  body.empty #viewtools, body.empty #help { display:none; }
+  #viewtools .icon { background:rgba(23,28,36,.88); backdrop-filter:blur(6px); }
+  #help { position:absolute; right:12px; bottom:12px; color:var(--mut); font-size:12px; background:rgba(23,28,36,.88);
+    border:1px solid var(--line); border-radius:9px; padding:6px 10px; backdrop-filter:blur(6px); }
+  #tip { position:fixed; pointer-events:none; background:rgba(23,28,36,.96); border:1px solid var(--line2); z-index:30;
+    border-radius:9px; padding:8px 10px; font-size:12px; display:none; max-width:340px; white-space:pre; font-family:var(--mono); box-shadow:0 8px 24px rgba(0,0,0,.35); }
+  #drop { position:fixed; inset:0; display:none; align-items:center; justify-content:center; font-size:20px; font-weight:600; z-index:40;
+    background:rgba(91,140,255,.12); border:3px dashed var(--acc); pointer-events:none; backdrop-filter:blur(2px); }
+
+  /* ---------- Startbildschirm ---------- */
+  #empty { position:absolute; inset:0; display:none; place-items:center; padding:24px; overflow:auto;
+    background:radial-gradient(ellipse at 50% 20%, rgba(91,140,255,.12), transparent 60%); }
+  body.empty #empty { display:grid; }
+  .welcome { max-width:720px; width:100%; text-align:center; }
+  .welcome h1 { font-size:30px; line-height:1.2; margin:0 0 10px; letter-spacing:-.01em; }
+  .welcome > p { color:var(--mut); margin:0 auto 26px; max-width:560px; font-size:15px; }
+  .dropzone { display:block; border:2px dashed var(--line2); border-radius:16px; padding:30px 20px; cursor:pointer; background:rgba(23,28,36,.6); transition:border-color .15s, background .15s; }
+  .dropzone:hover { border-color:var(--acc); background:rgba(91,140,255,.06); }
+  .dropzone b { display:block; font-size:16px; margin:10px 0 4px; }
+  .dropzone span { color:var(--mut); font-size:13px; }
+  .modes { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; text-align:left; }
+  .mode { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:14px 16px; }
+  .mode b { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+  .mode p { margin:0; color:var(--mut); font-size:13px; }
+  .tag { font-family:var(--mono); font-size:11px; padding:1px 6px; border-radius:5px; background:var(--bg); border:1px solid var(--line2); color:var(--fg); font-weight:500; }
+  .welcome .fine { margin-top:22px; color:var(--dim); font-size:12px; }
+
+  /* ---------- Hilfe-Dialog ---------- */
+  dialog { max-width:600px; width:calc(100% - 32px); max-height:calc(100% - 64px); background:var(--card); color:var(--fg); border:1px solid var(--line2);
+    border-radius:16px; padding:0; box-shadow:0 24px 64px rgba(0,0,0,.5); }
+  dialog::backdrop { background:rgba(5,7,10,.6); backdrop-filter:blur(3px); }
+  dialog header { display:flex; align-items:center; padding:16px 18px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--card); }
+  dialog header h2 { margin:0; font-size:16px; } dialog header .icon { margin-left:auto; }
+  dialog .in { padding:4px 18px 18px; font-size:13.5px; color:#cfd5df; }
+  dialog h3 { font-size:13px; margin:18px 0 6px; color:var(--fg); }
+  dialog p, dialog li { color:var(--mut); } dialog ul, dialog ol { padding-left:20px; margin:6px 0; } dialog li { margin:4px 0; }
+
+  @media (max-width: 760px) {
+    :root { --side:100%; }
+    .brand span, #filechip, #top .lbl { display:none !important; }
+    .brand b { overflow:hidden; text-overflow:ellipsis; }
+    .brand > div { min-width:0; }
+    #top .btn.primary { width:36px; padding:0; }
+    #main { flex-direction:column-reverse; }
+    #side { width:100%; height:48%; border-right:0; border-top:1px solid var(--line); }
+    .modes { grid-template-columns:1fr; }
+    #help { display:none; }
+    .welcome h1 { font-size:24px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body class="empty">
+<header id="top">
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#171c24" stroke="#2d3646"/><rect x="8" y="8" width="16" height="14" rx="2" fill="none" stroke="#37d67a" stroke-width="2.6"/><path d="M5 26.5h22" stroke="#5b8cff" stroke-width="2.6" stroke-linecap="round"/></svg><div><b>Liftoff Track Converter</b><span>FPV-Trackbuilder → Liftoff: Micro Drones</span></div></div>
+  <div class="spacer"></div>
+  <span id="filechip" title=""><i></i><span id="filename"></span></span>
+  <label class="btn primary" title="Trackbuilder-.json, Liftoff-.track oder .race öffnen">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
+    <span class="lbl">Datei öffnen</span><input type="file" id="file" aria-label="Datei öffnen" accept=".track,.race,.xml,.json,text/xml,application/json" multiple hidden></label>
+  <button class="icon" id="helpBtn" title="Hilfe" aria-label="Hilfe">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4.1"/><circle cx="12" cy="17.6" r=".6" fill="currentColor"/></svg>
+  </button>
+</header>
+
+<div id="main">
+  <aside id="side">
+    <div id="err" class="callout err" role="alert"></div>
+    <section id="conv" class="card hero"></section>
+    <section id="info" class="card"></section>
+    <section id="race" class="card"></section>
+    <section id="toggles" class="card"></section>
+    <section id="stats" class="card"></section>
+    <div id="foot">Inoffizielles Fan-Werkzeug, nicht verbunden mit LuGus Studios. Alles läuft lokal im Browser – Dateien werden nirgends hochgeladen.</div>
+  </aside>
+
+  <div id="view">
+    <div id="empty">
+      <div class="welcome">
+        <h1>Trackbuilder-Strecken in Liftoff fliegen</h1>
+        <p>Lade eine Strecke aus dem FPV-Trackbuilder und lade sie fertig für <b>Liftoff: Micro Drones</b> herunter – mit Gates, Lichtschläuchen, Checkpoints und Rennen.</p>
+        <label class="dropzone">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#5b8cff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
+          <b>Datei hierher ziehen oder klicken</b>
+          <span>Alles bleibt auf deinem Rechner.</span>
+          <input type="file" id="file2" accept=".track,.race,.xml,.json,text/xml,application/json" multiple hidden>
+        </label>
+        <div class="modes">
+          <div class="mode"><b><span class="tag">.json</span> Konvertieren</b><p>Trackbuilder-Export öffnen, Vorschau prüfen, Einstellungen anpassen und als ZIP für Liftoff herunterladen.</p></div>
+          <div class="mode"><b><span class="tag">.track</span> Ansehen</b><p>Liftoff-Strecken (auch aus dem Steam Workshop) in 3D ansehen – optional mit <span class="tag">.race</span> für die Rennreihenfolge.</p></div>
+        </div>
+        <div class="fine">Inoffizielles Fan-Werkzeug · nicht verbunden mit LuGus Studios</div>
+      </div>
+    </div>
+    <div id="viewtools">
+      <button class="icon" id="sideBtn" title="Seitenleiste ein/aus" aria-label="Seitenleiste ein/aus"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+      <button class="icon" id="topBtn" title="Draufsicht (T)" aria-label="Draufsicht"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg></button>
+      <button class="icon" id="fitBtn" title="Alles zeigen (F)" aria-label="Alles zeigen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    </div>
+    <div id="help">Ziehen: drehen · Rechtsklick: verschieben · Scrollen: zoomen · Doppelklick: Drehpunkt · <kbd>F</kbd> alles · <kbd>T</kbd> von oben</div>
+  </div>
+</div>
+<div id="tip"></div>
+<div id="drop">Datei hier ablegen</div>
+
+<dialog id="helpDlg">
+  <header><h2>So funktioniert's</h2><button class="icon" id="helpClose" aria-label="Schließen">✕</button></header>
+  <div class="in">
+    <h3>Trackbuilder → Liftoff</h3>
+    <ol>
+      <li>Im Trackbuilder die Strecke als <b>.json</b> exportieren.</li>
+      <li>Die Datei hier öffnen. Die 3D-Vorschau zeigt, wie die Strecke in Liftoff aussieht.</li>
+      <li>Name, Runden und Elemente einstellen, dann die <b>ZIP</b> herunterladen.</li>
+      <li>ZIP entpacken und die Ordner <code>Tracks</code> und <code>Races</code> in den Liftoff-Spielordner kopieren (mit den vorhandenen Ordnern zusammenführen).</li>
+      <li>Liftoff neu starten – Strecke und Rennen erscheinen bei den eigenen Strecken.</li>
+    </ol>
+    <h3>Liftoff-Spielordner</h3>
+    <ul>
+      <li>macOS: <code>~/Library/Application Support/Steam/steamapps/common/Liftoff Micro Drones/Liftoff Micro Drones.app/Contents/</code><br>Im Finder: Rechtsklick auf <b>Liftoff Micro Drones.app</b> → <b>Paketinhalt zeigen</b> → <code>Contents</code>.</li>
+      <li>Andere Systeme: der Liftoff-Ordner unter <code>steamapps/common/</code>, in dem die Ordner <code>Tracks</code> und <code>Races</code> liegen.</li>
+    </ul>
+    <p>Den Workshop-Ordner (<code>steamapps/workshop/</code>) nicht anfassen – dort verwaltet Steam die abonnierten Strecken.</p>
+    <h3>Was übernommen wird</h3>
+    <ul>
+      <li>Alle Gate-Typen als Rahmen mit Lichtschläuchen, je Öffnung ein Checkpoint.</li>
+      <li>Fahnen bekommen ein großes Vorbeiflug-Feld neben der Stange.</li>
+      <li>Die Durchflug-Reihenfolge wird zum Rennen (Start = Ziel am ersten Gate).</li>
+      <li>Flugpfad und Feldgrenze als Hütchen, Säulen bekannter Hallen als Blöcke.</li>
+    </ul>
+    <h3>Liftoff-Strecken ansehen</h3>
+    <p>Eine <b>.track</b> öffnen – gern zusammen mit der passenden <b>.race</b>. Dann zeigen Nummern und Pfeile die Rennreihenfolge. Workshop-Strecken liegen im Steam-Ordner unter <code>steamapps/workshop/content/1432320/</code> – zum Ansehen einfach von dort öffnen, nichts verschieben oder ändern.</p>
+    <h3>Steuerung</h3>
+    <p>Ziehen dreht, Rechtsklick verschiebt, Scrollen zoomt, Doppelklick setzt den Drehpunkt. <kbd>F</kbd> zeigt alles, <kbd>T</kbd> schaut von oben. Mit der Maus über ein Teil fahren zeigt Details.</p>
+  </div>
+</dialog>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------- Szene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const view = document.getElementById('view');
+view.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0e1116);
+scene.fog = new THREE.Fog(0x0e1116, 60, 160);
+
+const camera = new THREE.PerspectiveCamera(55, 1, 0.02, 600);
+camera.position.set(25, 20, 25);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xdde6ff, 0x30281e, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(12, 25, 8);
+scene.add(sun);
+scene.add(new THREE.GridHelper(120, 120, 0x323a48, 0x1b2029));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x13171d }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.003;
+scene.add(ground);
+
+function fitRenderer() {
+  const w = Math.max(1, view.clientWidth), h = Math.max(1, view.clientHeight);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+new ResizeObserver(fitRenderer).observe(view);
+fitRenderer();
+
+// ---------- Farben / Materialien ----------
+const SKIN = { yellow: 0xffd23a, blue: 0x3aa0ff, green: 0x3dff7d, red: 0xff3b3b, white: 0xffffff, orange: 0xff8a1f, purple: 0xb45cff, pink: 0xff5cc8 };
+const SURF = { plastersmoothdark01: 0x4a4e57, woodsmooth01: 0xb48c5c, woodsmooth03: 0x8c6a44 };
+const CATS = {
+  frame:       { label: 'Bauteile (CubeResize)', color: 0x6a707c },
+  lights:      { label: 'Lichtschläuche',        color: 0x3aa0ff },
+  checkpoints: { label: 'Checkpoints',           color: 0x00e5ff },
+  cones:       { label: 'Spline-Hütchen',        color: 0xff8a1f },
+  splines:     { label: 'Spline-Linien',         color: 0xffffff },
+  props:       { label: 'Objekte (Platzhalter)', color: 0xffb36b },
+  spawn:       { label: 'Start / Pilot',         color: 0x3dff7d },
+  race:        { label: 'Rennreihenfolge',       color: 0xffe14d },
+};
+
+const matCache = new Map();
+function mat(key, make) { if (!matCache.has(key)) matCache.set(key, make()); return matCache.get(key); }
+const glowMat = (skin) => mat('glow:' + skin, () => new THREE.MeshBasicMaterial({ color: SKIN[skin] ?? 0xffffff }));
+const surfMat = (skin) => mat('surf:' + skin, () => new THREE.MeshStandardMaterial({ color: SURF[skin] ?? 0x8a8f99, roughness: .85, side: THREE.DoubleSide }));
+const cpFill = mat('cpfill', () => new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: .10, depthWrite: false, side: THREE.DoubleSide }));
+const cpEdge = mat('cpedge', () => new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: .8 }));
+const propMat = mat('prop', () => new THREE.MeshStandardMaterial({ color: 0xffb36b, transparent: true, opacity: .45, side: THREE.DoubleSide }));
+const propEdge = mat('propedge', () => new THREE.LineBasicMaterial({ color: 0xffb36b }));
+
+// ---------- Geteilte Geometrien (Unity-Raum: +Z = vorwärts, +Y = oben) ----------
+const ROPE_R = 0.02;
+const ropeStraightGeo = new THREE.CylinderGeometry(ROPE_R, ROPE_R, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+// 90°-Bogen, Radius 0.5: startet am Ursprung Richtung +Z und biegt nach −X
+const arc = new THREE.Curve();
+arc.getPoint = (t, v = new THREE.Vector3()) => { const a = t * Math.PI / 2; return v.set(-0.5 + 0.5 * Math.cos(a), 0, 0.5 * Math.sin(a)); };
+const ropeTurnGeo = new THREE.TubeGeometry(arc, 16, ROPE_R, 8, false);
+const cylCpGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 48, 1, true).rotateX(Math.PI / 2);
+const cylCpEdges = new THREE.EdgesGeometry(new THREE.CylinderGeometry(0.5, 0.5, 1, 48).rotateX(Math.PI / 2), 30);
+const unitBox = new THREE.BoxGeometry(1, 1, 1);
+const unitBoxEdges = new THREE.EdgesGeometry(unitBox);
+const discConeGeo = new THREE.CylinderGeometry(0.025, 0.1, 0.05, 16).translate(0, 0.05, 0);
+
+// ---------- XML-Helfer ----------
+const child = (el, name) => { if (!el) return null; for (const c of el.children) if (c.localName === name) return c; return null; };
+const txt = (el, name) => (child(el, name)?.textContent ?? '').trim();
+const v3 = (el) => new THREE.Vector3(parseFloat(txt(el, 'x')) || 0, parseFloat(txt(el, 'y')) || 0, parseFloat(txt(el, 'z')) || 0);
+// Achtung: w = 0 ist gültig (180°-Drehung) – nur fehlende Werte bekommen den Standard
+const num = (el, k, def) => { const v = parseFloat(txt(el, k)); return Number.isFinite(v) ? v : def; };
+const quat = (el) => new THREE.Quaternion(num(el, 'x', 0), num(el, 'y', 0), num(el, 'z', 0), el ? num(el, 'w', 1) : 1).normalize();
+// Unity wendet Euler-Winkel in der Reihenfolge Z, X, Y an  =>  R = Ry · Rx · Rz  (Three.js-Order 'YXZ')
+const unityEuler = (el) => { const v = v3(el).multiplyScalar(Math.PI / 180); return new THREE.Euler(v.x, v.y, v.z, 'YXZ'); };
+const f = (n) => (Math.round(n * 1000) / 1000).toString();
+const fv = (v) => `${f(v.x)}, ${f(v.y)}, ${f(v.z)}`;
+
+// ---------- Aufbau ----------
+let root = null, groups = {}, pickables = [];
+let raceGroup = null, cpObjects = new Map(), trackLocalId = '', trackVersion = '', pendingRace = null;
+
+function boxWithEdges(size, fillMat, edgeMat) {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(unitBox, fillMat); m.scale.copy(size); g.add(m);
+  const e = new THREE.LineSegments(unitBoxEdges, edgeMat); e.scale.copy(size); g.add(e);
+  return g;
+}
+
+// grobe Platzhalter für Modelle, deren echte Geometrie nicht in der Datei steht
+function propPlaceholder(id) {
+  const ph = (sx, sy, sz, ox = 0, oy = sy / 2, oz = 0) => {
+    const g = boxWithEdges(new THREE.Vector3(sx, sy, sz), propMat, propEdge);
+    g.children.forEach(c => c.position.set(ox, oy, oz));
+    return g;
+  };
+  if (id === 'TrackOsbPlank01') return ph(1.22, 0.012, 1.22, -0.61, 0, 0); // Kante am Pivot, 1,22 × 1,22 m
+  if (id === 'TITableFolding01') return ph(1.8, 0.75, 0.75);
+  if (id.startsWith('TIChair')) return ph(0.45, 0.9, 0.45);
+  if (id === 'LightConeSmall01') {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.3, 16).translate(0, 0.15, 0), mat('lightcone', () => new THREE.MeshStandardMaterial({ color: 0xff7a1a })));
+    return m;
+  }
+  if (id.includes('Halfpipe')) return ph(4, 3, 1.5, 0, 0, 0);
+  return ph(0.4, 0.4, 0.4, 0, 0, 0);
+}
+
+function spawnMarker(isPilot) {
+  const g = new THREE.Group();
+  const m = mat('spawn', () => new THREE.MeshStandardMaterial({ color: 0x3dff7d, emissive: 0x0d4020 }));
+  if (isPilot) {
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.4, 16).translate(0, 0.7, 0), m));
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12).translate(0, 1.6, 0), m));
+  } else {
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.2), m));
+    g.add(new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.25, 12).rotateX(Math.PI / 2).translate(0, 0, 0.25), m)); // zeigt nach vorne (+Z)
+  }
+  return g;
+}
+
+function buildSpline(bp, stats) {
+  const g = new THREE.Group();
+  const knots = [...(child(child(bp, 'splineData'), 'knots')?.children ?? [])].map(k => ({
+    p: v3(child(k, 'position')), q: quat(child(k, 'rotation')),
+    tin: v3(child(k, 'tangentIn')), tout: v3(child(k, 'tangentOut')),
+  }));
+  if (knots.length < 2) return { group: g, line: null };
+  const path = new THREE.CurvePath();
+  for (let i = 0; i < knots.length - 1; i++) {
+    const a = knots[i], b = knots[i + 1];
+    path.add(new THREE.CubicBezierCurve3(
+      a.p, a.p.clone().add(a.tout.clone().applyQuaternion(a.q)),
+      b.p.clone().add(b.tin.clone().applyQuaternion(b.q)), b.p));
+  }
+  const len = path.getLength();
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(path.getSpacedPoints(Math.max(8, Math.ceil(len * 8)))),
+    mat('splineline', () => new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .35 })));
+
+  for (const inst of child(bp, 'instantiators')?.children ?? []) {
+    if (txt(inst, 'hidden') === 'true') continue;
+    const item = child(child(inst, 'itemsToPlace'), 'ItemData');
+    const itemId = txt(item, 'itemId') || '?';
+    const skin = txt(item, 'skinId') || 'orange';
+    const spacing = Math.max(0.05, parseFloat(txt(inst, 'spacing')) || 0.5);
+    const off = v3(child(inst, 'positionOffset'));
+    const n = Math.floor(len / spacing) + 1;
+    const im = new THREE.InstancedMesh(discConeGeo,
+      mat('cone:' + skin, () => new THREE.MeshStandardMaterial({ color: SKIN[skin] ?? 0xff8a1f, roughness: .6 })), n);
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) {
+      const p = path.getPointAt(Math.min(1, (i * spacing) / len)).add(off);
+      im.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z));
+    }
+    im.userData = { id: itemId, type: 'Spline-Instanz', skin, extra: `${n} Stück, Abstand ${spacing} m\nSpline-Länge ${f(len)} m` };
+    g.add(im);
+    pickables.push(im);
+    stats[itemId] = (stats[itemId] || 0) + n;
+  }
+  return { group: g, line };
+}
+
+function build(xmlText, fileName) {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('Die Datei ist kein gültiges XML.');
+  const track = doc.documentElement;
+  const bpsEl = child(track, 'blueprints');
+  if (track.localName !== 'Track' || !bpsEl) throw new Error('Keine Liftoff-Track-Datei (<Track> mit <blueprints> erwartet).');
+
+  if (root) scene.remove(root);
+  pickables = [];
+  root = new THREE.Group();
+  root.scale.z = -1; // Unity (linkshändig) → Three.js (rechtshändig)
+  scene.add(root);
+  groups = {};
+  for (const k in CATS) { if (k !== 'race') { groups[k] = new THREE.Group(); root.add(groups[k]); } }
+  if (raceGroup) scene.remove(raceGroup);
+  raceGroup = new THREE.Group(); scene.add(raceGroup); groups.race = raceGroup; // Weltkoordinaten (nicht gespiegelt)
+  cpObjects = new Map();
+  trackLocalId = txt(child(track, 'localID'), 'str');
+  trackVersion = txt(child(track, 'localID'), 'version');
+  $('race').innerHTML = '';
+
+  const stats = {}, catCount = {}, unknown = new Set();
+  const bump = (cat) => (catCount[cat] = (catCount[cat] || 0) + 1);
+
+  for (const bp of bpsEl.children) {
+    const type = (bp.getAttribute('xsi:type') || '').replace('TrackBlueprint', '') || '?';
+    const id = txt(bp, 'itemID');
+    const skin = txt(bp, 'skin');
+    const pos = v3(child(bp, 'position'));
+    const rot = unityEuler(child(bp, 'rotation'));
+    const dimsEl = child(bp, 'dimensions');
+    const dims = dimsEl ? v3(dimsEl) : null;
+    let obj, cat;
+
+    if (type === 'Spline') {
+      const { group, line } = buildSpline(bp, stats);
+      obj = group; cat = 'cones';
+      if (line) { const lg = new THREE.Group(); lg.position.copy(pos); lg.rotation.copy(rot); lg.add(line); groups.splines.add(lg); bump('splines'); }
+    } else if (id === 'CubeResize01' && dims) {
+      obj = new THREE.Mesh(unitBox, surfMat(skin)); obj.scale.copy(dims); cat = 'frame';
+    } else if (id.startsWith('RopeLightStraight')) {
+      obj = new THREE.Mesh(ropeStraightGeo, glowMat(skin)); cat = 'lights';
+    } else if (id.startsWith('RopeLightTurn')) {
+      obj = new THREE.Mesh(ropeTurnGeo, glowMat(skin)); cat = 'lights';
+    } else if (type === 'FlexibleCheckpoint') {
+      cat = 'checkpoints';
+      const d = dims ?? new THREE.Vector3(1, 1, 0.1);
+      if (id.includes('Cylinder')) {
+        obj = new THREE.Group();
+        const fill = new THREE.Mesh(cylCpGeo, cpFill); fill.scale.copy(d);
+        const edge = new THREE.LineSegments(cylCpEdges, cpEdge); edge.scale.copy(d);
+        obj.add(fill, edge);
+      } else obj = boxWithEdges(d, cpFill, cpEdge);
+    } else if (type === 'Spawnpoint' || id === 'PlayerPosition01') {
+      obj = spawnMarker(id === 'PlayerPosition01'); cat = 'spawn';
+    } else {
+      obj = propPlaceholder(id); cat = 'props'; unknown.add(id);
+    }
+
+    obj.position.copy(pos);
+    obj.rotation.copy(rot);
+    const info = { id, type, skin, pos, rotDeg: v3(child(bp, 'rotation')), dims, instance: txt(bp, 'instanceID') };
+    obj.traverse(o => { if (o.isMesh && !o.isInstancedMesh) { o.userData = info; pickables.push(o); } });
+    groups[cat].add(obj);
+    if (cat === 'checkpoints') cpObjects.set(info.instance, { obj, info });
+    bump(cat);
+    if (type !== 'Spline') stats[id] = (stats[id] || 0) + 1;
+  }
+
+  renderInfo(track, fileName, stats, catCount, unknown);
+  frameAll();
+}
+
+// ======================================================================
+// ---------- Converter: Trackbuilder-JSON → Liftoff .track + .race ----------
+// Trackbuilder: Three.js, rechtshändig, Y oben, Gate-Rotation = Grad um Y.
+// Liftoff/Unity: linkshändig. Umrechnung: M_unity = S · M_three · S mit S = diag(1,1,-1).
+// ======================================================================
+const S_FLIP = new THREE.Matrix4().makeScale(1, 1, -1);
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const GATE_W = 1.2, GATE_H = 1.2;           // aus src/constants/gateDimensions.ts
+const FRAME_SKIN = 'plastersmoothdark01';
+
+const rid = () => { // 11 Zeichen wie Liftoffs instanceIDs
+  const a = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  return [...crypto.getRandomValues(new Uint8Array(11))].map(b => a[b & 63]).join('');
+};
+const uuid = () => crypto.randomUUID();
+const r5 = (n) => { const v = Math.round(n * 1e5) / 1e5; return Object.is(v, -0) || Math.abs(v) < 1e-5 ? 0 : v; };
+const deg = (a) => r5(((a % 360) + 360) % 360);
+const xesc = (s) => String(s).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+
+// Drehung der ganzen Strecke um die Feldmitte (wird pro Konvertierung gesetzt)
+let WORLD = new THREE.Matrix4();
+function toUnity(m3) {
+  const mu = S_FLIP.clone().multiply(WORLD.clone().multiply(m3)).multiply(S_FLIP);
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  mu.decompose(p, q, s);
+  const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+  return { pos: p, rot: new THREE.Vector3(deg(e.x * R2D), deg(e.y * R2D), deg(e.z * R2D)) };
+}
+const T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+const gateMatrix = (g) => T(g.position.x, g.position.y || 0, g.position.z).multiply(new THREE.Matrix4().makeRotationY((g.rotation || 0) * D2R));
+const openingMatrix = (gm, op) => gm.clone()
+  .multiply(T(op.position.x, op.position.y, op.position.z))
+  .multiply(new THREE.Matrix4().makeRotationY((op.rotation || 0) * D2R))
+  .multiply(new THREE.Matrix4().makeRotationX((op.rotationX || 0) * D2R));
+// Flugrichtung durch eine Öffnung, wie getGateEntryDirection() im Trackbuilder: lokal −Z
+// Trackbuilder: Einflugseite = lokal −Z (grün), geflogen wird Richtung +Z; reverse dreht das um
+const travelDir = (om, reverse) => new THREE.Vector3(0, 0, 1).transformDirection(om).multiplyScalar(reverse ? -1 : 1);
+const hGateSide = (id) => ([...id].reduce((h, c) => h + c.charCodeAt(0), 0) % 2 === 0 ? -1 : 1); // getHGateBackrestSide()
+
+// Feld-Vorlagen (venueId) aus dem aktuellen FPV-Track-Editor (app.fpvtrackeditor.com).
+// Hindernisse in Trackbuilder-Koordinaten: Feldmitte = Ursprung, width = x, depth = z, auf dem Boden (elevation 0).
+const VENUES = {
+  'last-og3': {
+    name: 'Last OG3', fieldSize: { width: 10.5, height: 22.7 },
+    obstacles: [
+      { x: 0, z: -7.05, width: 0.3, depth: 0.5, height: 3 },
+      { x: 0, z: -1.95, width: 0.3, depth: 0.5, height: 3 },
+      { x: 0, z: 3.15, width: 0.3, depth: 0.5, height: 3 },
+      { x: 0, z: 8.25, width: 0.3, depth: 0.5, height: 3 },
+    ],
+  },
+};
+const PILLAR_SKIN = 'plastersmoothdark01';
+
+// ---------- Flugpfad (Port von utils/flightPath.ts des Trackbuilders) ----------
+const FP = { cpf: 0.25, maxHandle: 2.5, uTurn: -0.3, forbidTol: 0.2, minClear: 0.3, diveTop: 0.5, structClear: 0.5, frontMargin: 0.25 };
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const nrm = (v) => (v.lengthSq() ? v.clone().normalize() : V3(0, 0, 0));
+const rotL = (x, z, deg) => { const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); return { x: x * c + z * s, z: -x * s + z * c }; };
+const gPos = (v) => ({ x: v.g.position?.x ?? 0, y: v.g.position?.y ?? 0, z: v.g.position?.z ?? 0 });
+function fpEntryDir(v) { // zeigt zur Einflugseite (geflogen wird entgegengesetzt)
+  const p = (v.op.rotationX ?? 0) * Math.PI / 180, y = ((v.g.rotation ?? 0) + (v.op.rotation ?? 0)) * Math.PI / 180;
+  const d = V3(-Math.cos(p) * Math.sin(y), Math.sin(p), -Math.cos(p) * Math.cos(y)).normalize();
+  return v.reverse ? d.negate() : d;
+}
+const fpExitDir = (v) => fpEntryDir(v).negate();
+function fpCenter(v) { const g = gPos(v), r = rotL(v.op.position?.x ?? 0, v.op.position?.z ?? 0, v.g.rotation ?? 0); return V3(g.x + r.x, g.y + (v.op.position?.y ?? 0), g.z + r.z); }
+const fpWidthDir = (v) => { const y = ((v.g.rotation ?? 0) + (v.op.rotation ?? 0)) * Math.PI / 180; return V3(Math.cos(y), 0, Math.sin(y)).normalize(); };
+const fpPassOff = (v) => { const d = Math.min(v.op.width, v.op.height) * 0.375; return v.op.id === 'entry-top' ? Math.max(d, FP.diveTop) : d; };
+const fpTunnel = (v) => v.g.type === 'octagonal-tunnel' && v.op.id === 'main';
+function fpPortal(v, localZ, outDir) { const g = gPos(v), r = rotL(0, localZ, v.g.rotation ?? 0); return V3(g.x + r.x, g.y + (v.op.position?.y ?? 0), g.z + r.z).add(outDir.multiplyScalar(fpPassOff(v))); }
+const fpEntryPt = (v) => fpTunnel(v) ? fpPortal(v, v.reverse ? 1 : -1, fpEntryDir(v)) : fpCenter(v).add(fpEntryDir(v).multiplyScalar(fpPassOff(v)));
+const fpExitPt = (v) => fpTunnel(v) ? fpPortal(v, v.reverse ? -1 : 1, fpExitDir(v)) : fpCenter(v).add(fpExitDir(v).multiplyScalar(fpPassOff(v)));
+const bez = (a, b, c, d) => new THREE.CubicBezierCurve3(a, b, c, d);
+const straightC = (f, t) => { const d = t.clone().sub(f); return bez(f, f.clone().addScaledVector(d, 1 / 3), f.clone().addScaledVector(d, 2 / 3), t); };
+const dirC = (f, t, fd, td) => { const h = Math.min(f.distanceTo(t) * FP.cpf, FP.maxHandle); return bez(f, f.clone().addScaledVector(fd, h), t.clone().addScaledVector(td, -h), t); };
+function avoidC(f, fd, t, td, w) {
+  const h1 = Math.min(f.distanceTo(w) * FP.cpf, FP.maxHandle);
+  const c1b = w.clone().add(nrm(f.clone().sub(w)).multiplyScalar(h1));
+  const c1 = bez(f, f.clone().addScaledVector(fd, h1), c1b, w);
+  const h2 = Math.min(w.distanceTo(t) * FP.cpf, FP.maxHandle);
+  const c2 = bez(w, w.clone().multiplyScalar(2).sub(c1b), t.clone().addScaledVector(td, -h2), t);
+  return [c1, c2];
+}
+function passesForbidden(c, v) {
+  const ctr = fpCenter(v), e = fpEntryDir(v);
+  for (let t = 0.05; t < 0.95; t += 0.05) { const p = c.getPoint(t); if (p.distanceTo(ctr) < 3 && p.clone().sub(ctr).dot(e) < -FP.forbidTol) return true; }
+  return false;
+}
+function reentersOpening(c, v) {
+  const ctr = fpCenter(v), n = fpEntryDir(v), wd = fpWidthDir(v), hd = nrm(n.clone().cross(wd));
+  for (let t = 0.2; t < 1; t += 0.03) {
+    const o = c.getPoint(t).sub(ctr);
+    if (Math.abs(o.dot(wd)) < v.op.width / 2 && Math.abs(o.dot(hd)) < v.op.height / 2 && Math.abs(o.dot(n)) < FP.minClear) return true;
+  }
+  return false;
+}
+const sideDirOf = (e) => V3(e.z, 0, -e.x).normalize();
+const wpSide = (v, side) => { const e = fpEntryDir(v); return fpCenter(v).addScaledVector(sideDirOf(e), side * (v.op.width / 2 + FP.structClear)).addScaledVector(e, fpPassOff(v) + FP.frontMargin); };
+const laneWp = (v, side, front) => fpCenter(v).addScaledVector(sideDirOf(fpEntryDir(v)), side * (v.op.width / 2 + FP.structClear)).addScaledVector(nrm(front), fpPassOff(v) + FP.frontMargin);
+const physLaneWp = (v, phys, front) => fpCenter(v).addScaledVector(nrm(phys), v.op.width / 2 + FP.structClear).addScaledVector(nrm(front), fpPassOff(v) + FP.frontMargin);
+function laneCurves(f, fd, t, td, w1, w2) { const lane = nrm(w2.clone().sub(w1)); return [dirC(f, w1, fd, lane), straightC(w1, w2), dirC(w2, t, lane, td)]; }
+const localXDir = (g) => { const r = rotL(1, 0, g.rotation ?? 0); return V3(r.x, 0, r.z).normalize(); };
+function sideDefinedTransition(a, b) {
+  if (a.g.id !== b.g.id) return false;
+  const ids = new Set([a.op.id, b.op.id]);
+  if (a.g.type === 'h-gate') return ids.has('lower') && ids.has('backrest-pass');
+  if (a.g.type === 'double-h') { const o = ['lower', 'middle', 'upper'], i = o.indexOf(a.op.id), j = o.indexOf(b.op.id); return i >= 0 && j >= 0 && Math.abs(i - j) === 1; }
+  return false;
+}
+const curvesLen = (cs) => cs.reduce((n, c) => n + c.getLength(), 0);
+
+function flightPathCurves(visits) { // visits: [{ g, op, reverse }] in Flugreihenfolge, geschlossene Runde
+  const out = [];
+  for (let i = 0; i < visits.length; i++) {
+    const a = visits[i], b = visits[(i + 1) % visits.length];
+    out.push(straightC(fpEntryPt(a), fpExitPt(a)));       // durch das Gate
+    const f = fpExitPt(a), t = fpEntryPt(b), fd = fpExitDir(a), td = fpExitDir(b);
+    const std = dirC(f, t, fd, td);
+    const sameGate = a.g.id === b.g.id;
+    let need = sameGate && a.op.id === b.op.id, reenter = false, cs = [std];
+    if (!need && passesForbidden(std, b)) need = true;
+    if (reentersOpening(std, a)) { reenter = true; need = true; }
+    if (!need && nrm(t.clone().sub(f)).dot(td) < FP.uTurn) need = true;
+    if (sideDefinedTransition(a, b)) {
+      const phys = localXDir(a.g).multiplyScalar(hGateSide(a.g.id));
+      const w1 = physLaneWp(a, phys, fd), w2 = physLaneWp(b, phys, fpEntryDir(b));
+      const lane = nrm(w2.clone().sub(w1)), exitSide = nrm(phys.clone().multiplyScalar(2).add(fd));
+      cs = [dirC(f, w1, exitSide, lane), straightC(w1, w2), dirC(w2, t, lane, td)];
+    } else if (need) {
+      const cand = [1, -1].map(side => sameGate
+        ? laneCurves(f, fd, t, td, laneWp(a, side, fd), laneWp(b, side, fpEntryDir(b)))
+        : avoidC(f, fd, t, td, reenter ? laneWp(a, side, fd) : wpSide(b, side)));
+      const ok = cand.filter(c => c.every(cv => !reentersOpening(cv, a)));
+      cs = (ok.length ? ok : cand).reduce((best, c) => (curvesLen(c) < curvesLen(best) ? c : best));
+    }
+    out.push(...cs);
+  }
+  return out;
+}
+
+// 3D-Pfad → Hütchenpunkte am Boden: abtasten, um Säulen herumschieben, gleichmäßig verteilen
+function groundPath(curves, pillars, spacing = 0.8, margin = 0.35) {
+  const raw = [];
+  for (const c of curves) { const n = Math.max(8, Math.ceil(c.getLength() * 10)); for (let i = 0; i <= n; i++) { const p = c.getPoint(i / n); raw.push(V3(p.x, 0, p.z)); } }
+  for (const p of raw) for (const o of pillars) { // aus dem Säulen-Rechteck (+ Abstand) zur nächsten Kante schieben
+    const hx = o.width / 2 + margin, hz = o.depth / 2 + margin, dx = p.x - o.x, dz = p.z - o.z;
+    if (Math.abs(dx) < hx && Math.abs(dz) < hz) { if (hx - Math.abs(dx) < hz - Math.abs(dz)) p.x = o.x + Math.sign(dx || 1) * hx; else p.z = o.z + Math.sign(dz || 1) * hz; }
+  }
+  const pts = [raw[0]]; let acc = 0;
+  for (let i = 1; i < raw.length; i++) {
+    acc += raw[i].distanceTo(raw[i - 1]);
+    if (acc >= spacing) { pts.push(raw[i]); acc = 0; }
+  }
+  const last = raw[raw.length - 1];
+  if (pts[pts.length - 1].distanceTo(last) > 0.15) pts.push(last);
+  return pts;
+}
+
+function convertTrackbuilder(json, opt) {
+  const t = json.track ?? json;
+  WORLD = new THREE.Matrix4().makeRotationY(-(opt.rotate || 0) * D2R); // ganze Strecke um die Feldmitte drehen
+  if (!Array.isArray(t.gates)) throw new Error('Keine Trackbuilder-Strecke: "gates" fehlt.');
+  const items = [], warn = [], cpByOpening = new Map();
+  const th = opt.thickness;
+
+  const add = (it) => { it.inst = rid(); items.push(it); return it; };
+  const box = (gm, x, y, z, sx, sy, sz, skin = FRAME_SKIN, local = null) => {
+    const m = gm.clone().multiply(local ?? T(x, y, z));
+    add({ kind: 'shape', id: 'CubeResize01', skin, ...toUnity(m), dims: new THREE.Vector3(r5(sx), r5(sy), r5(sz)) });
+  };
+  // ein 1-m-Lichtschlauch ab A in Richtung dir (Three-Weltkoordinaten)
+  const rope = (A, dir, skin) => {
+    const up = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    const m = new THREE.Matrix4().lookAt(A, A.clone().add(dir), up).setPosition(A); // lokal −Z zeigt auf das Ziel → Unity +Z
+    add({ kind: 'flag', id: 'RopeLightStraight1m01', skin, ...toUnity(m) });
+  };
+  const ropeEdge = (A, B, skin) => { // Strecke A→B mit überlappenden 1-m-Stücken belegen
+    const L = A.distanceTo(B); if (L < 0.9) return;
+    const dir = B.clone().sub(A).normalize();
+    const n = Math.ceil(L - 1e-6);
+    for (let i = 0; i < n; i++) rope(A.clone().addScaledVector(dir, n === 1 ? 0 : i * (L - 1) / (n - 1)), dir, skin);
+  };
+
+  const frame = (gm, y0) => {
+    box(gm, -GATE_W / 2, y0 + GATE_H / 2, 0, th, GATE_H, th);
+    box(gm, GATE_W / 2, y0 + GATE_H / 2, 0, th, GATE_H, th);
+    box(gm, 0, y0 + GATE_H, 0, GATE_W + th, th, th);
+  };
+
+  const gatesById = new Map();
+  for (const g of t.gates) {
+    gatesById.set(g.id, g);
+    const gm = gateMatrix(g);
+    const side = hGateSide(g.id);
+    switch (g.type) {
+      case 'standard': frame(gm, 0); break;
+      case 'start-finish': frame(gm, 0); box(gm, 0, GATE_H + 0.25, 0, 0.6, 0.25, 0.02); break;
+      case 'double': frame(gm, 0); frame(gm, GATE_H); break;
+      case 'ladder': frame(gm, 0); frame(gm, GATE_H); frame(gm, 2 * GATE_H); break;
+      case 'h-gate': frame(gm, 0); box(gm, side * GATE_W / 2, GATE_H + 0.51, 0, th, 1.02, th); break;
+      case 'double-h': frame(gm, 0); frame(gm, GATE_H); box(gm, side * GATE_W / 2, 2 * GATE_H + 0.51, 0, th, 1.02, th); break;
+      case 'hurdle': {
+        const W = GATE_W * 2, total = GATE_H * 1.9;
+        box(gm, -W / 2, total / 2, 0, th, total, th); box(gm, W / 2, total / 2, 0, th, total, th);
+        box(gm, 0, GATE_H / 2, 0, W + th, GATE_H, th);
+        break;
+      }
+      case 'dive': {
+        const h = GATE_W / 2;
+        for (const [x, z] of [[-h, h], [h, h], [-h, -h], [h, -h]]) box(gm, x, h, z, th, GATE_W, th);
+        box(gm, 0, GATE_W, h, GATE_W + th, th, th); box(gm, 0, GATE_W, -h, GATE_W + th, th, th);
+        box(gm, -h, GATE_W, 0, th, th, GATE_W + th); box(gm, h, GATE_W, 0, th, th, GATE_W + th);
+        break;
+      }
+      case 'flag': case 'flag-small': {
+        const H = g.type === 'flag' ? 2 : GATE_H, fw = g.type === 'flag' ? 0.3 : 0.15, fh = g.type === 'flag' ? 0.2 : 0.1;
+        box(gm, 0, H / 2, 0, th, H, th);
+        box(gm, fw / 2, H - fh * 0.75, 0, fw, fh, 0.02);
+        if (opt.lights) for (const dz of [-0.045, 0.045]) {
+          ropeEdge(new THREE.Vector3(0, 0, dz).applyMatrix4(gm), new THREE.Vector3(0, H, dz).applyMatrix4(gm), 'yellow');
+        }
+        break;
+      }
+      case 'octagonal-tunnel': {
+        const r = GATE_W / 2, len = 2, v = [];
+        for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; v.push([Math.cos(a) * r, Math.sin(a) * r]); }
+        for (let i = 0; i < 8; i++) {
+          const [x1, y1] = v[i], [x2, y2] = v[(i + 1) % 8];
+          const local = T((x1 + x2) / 2, r + (y1 + y2) / 2, 0).multiply(new THREE.Matrix4().makeRotationZ(Math.atan2(y2 - y1, x2 - x1)));
+          box(gm, 0, 0, 0, Math.hypot(x2 - x1, y2 - y1) + th, th, len, FRAME_SKIN, local);
+        }
+        break;
+      }
+      default: warn.push(`Unbekannter Gate-Typ „${g.type}“ – nur Checkpoint erzeugt.`);
+    }
+
+    for (const op of g.openings ?? []) {
+      if (op.disabled) continue;
+      let om = openingMatrix(gm, op), cpW = op.width, cpH = op.height;
+      if (g.type.startsWith('flag')) {
+        // Wie Whooptopia: großes Vorbeiflug-Feld direkt neben der Stange, auf der Seite der Öffnung,
+        // vom Boden bis über die Stange – man darf auch weit an der Fahne vorbeifliegen.
+        const side = (op.position?.x ?? -1) < 0 ? -1 : 1;
+        cpW = opt.flagWidth; cpH = opt.flagHeight;
+        om = gm.clone().multiply(T(side * (cpW / 2 + th / 2), cpH / 2, 0)).multiply(new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(op.rotation || 0)));
+      }
+      const cp = add({ kind: 'cp', id: 'CheckpointBoxFlexible01', skin: '', ...toUnity(om), dims: new THREE.Vector3(r5(cpW), r5(cpH), 0.1) });
+      cpByOpening.set(`${g.id}:${op.id}`, cp.inst);
+      // Lichtrahmen an den Innenkanten der Öffnung (nicht bei Fahnen und Tunnel)
+      if (opt.lights && !g.type.startsWith('flag') && g.type !== 'octagonal-tunnel') {
+        const inset = 0.06, w = op.width / 2 - inset, h = op.height / 2 - inset;
+        const P = (x, y) => new THREE.Vector3(x, y, 0).applyMatrix4(om);
+        const skin = g.type === 'start-finish' ? 'green' : 'blue';
+        ropeEdge(P(-w, -h), P(w, -h), skin);
+        ropeEdge(P(-w, -h), P(-w, h), skin);
+        ropeEdge(P(w, -h), P(w, h), skin);
+        if (g.type !== 'hurdle') ropeEdge(P(-w, h), P(w, h), skin); // Hürde ist oben offen
+      }
+    }
+  }
+
+  // ---- Reihenfolge ----
+  const visits = [];
+  for (const s of t.gateSequence ?? []) {
+    const g = gatesById.get(s.gateId), op = g?.openings?.find(o => o.id === s.openingId);
+    const cpId = cpByOpening.get(`${s.gateId}:${s.openingId}`);
+    if (!g || !op || !cpId) { warn.push(`Sequenz-Eintrag übersprungen (Gate/Öffnung fehlt oder deaktiviert): ${s.gateId} / ${s.openingId}`); continue; }
+    const om = openingMatrix(gateMatrix(g), op);
+    visits.push({ cpId, g, op, reverse: !!s.reverse, center: new THREE.Vector3().setFromMatrixPosition(om), dir: travelDir(om, !!s.reverse) });
+  }
+  if (!visits.length) warn.push('Keine Gate-Reihenfolge gefunden – die .race-Datei hat keine Checkpoints.');
+
+  // ---- Startpunkt vor dem ersten Gate ----
+  let spawnInst = '';
+  if (visits.length) {
+    const v = visits[0];
+    const flat = new THREE.Vector3(v.dir.x, 0, v.dir.z).normalize();
+    const P = v.center.clone().addScaledVector(flat, -2.5).setY(0.05);
+    const m = new THREE.Matrix4().lookAt(P, P.clone().add(flat), new THREE.Vector3(0, 1, 0)).setPosition(P);
+    spawnInst = add({ kind: 'spawn', id: 'SpawnPointSingle02', skin: '', ...toUnity(m) }).inst;
+    const pilot = P.clone().addScaledVector(flat, -2).add(new THREE.Vector3(flat.z, 0, -flat.x).multiplyScalar(1.5)).setY(0);
+    add({ kind: 'flag', id: 'PlayerPosition01', skin: '', ...toUnity(new THREE.Matrix4().lookAt(pilot, pilot.clone().add(flat), new THREE.Vector3(0, 1, 0)).setPosition(pilot)) });
+  }
+
+  // ---- Hütchen-Splines ----
+  const spline = (pts3, skin, spacing) => { // pts3: Three-Weltpunkte am Boden
+    const pu = pts3.map(p => { const w = p.clone().applyMatrix4(WORLD); return new THREE.Vector3(w.x, 0, -w.z); });
+    const knots = pu.map((p, i) => {
+      const a = pu[Math.max(0, i - 1)], b = pu[Math.min(pu.length - 1, i + 1)];
+      const d = b.clone().sub(a); const yaw = Math.atan2(d.x, d.z);
+      const L = (i < pu.length - 1 ? p.distanceTo(pu[i + 1]) : p.distanceTo(pu[i - 1])) / 3;
+      return { p, q: new THREE.Quaternion(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)), L };
+    });
+    add({ kind: 'spline', id: 'SplineGenerator', skin: '', pos: new THREE.Vector3(), rot: new THREE.Vector3(), knots, cone: { skin, spacing } });
+  };
+  if (opt.path && visits.length > 1) {
+    const vid = t.venueId ?? json.config?.venueId ?? json.venueId;
+    const pillars = (VENUES[vid]?.obstacles ?? []);
+    const pts = groundPath(flightPathCurves(visits), pillars);
+    if (pts.length > 1) spline(pts, '', 0.5);
+  }
+  const venueId = t.venueId ?? json.config?.venueId ?? json.venueId;
+  const venue = venueId ? VENUES[venueId] : null;
+  if (venueId && !venue) warn.push(`Feld-Vorlage „${venueId}“ ist unbekannt – keine Säulen/Hindernisse übernommen.`);
+  if (venue) { // Säulen kommen allein über die venueId: bekannte Halle → ja, keine/unbekannte → nein
+    for (const o of venue.obstacles) box(new THREE.Matrix4(), o.x, (o.elevation ?? 0) + o.height / 2, o.z, o.width, o.height, o.depth, PILLAR_SKIN);
+  }
+  const field = t.fieldSize ?? json.config?.fieldSize ?? venue?.fieldSize;
+  if (opt.field && field?.width && field?.height) {
+    const w = field.width / 2, h = field.height / 2;
+    const c = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, z]) => new THREE.Vector3(x, 0, z));
+    for (let i = 0; i < 4; i++) spline([c[i], c[(i + 1) % 4]], 'red', 0.5);
+  }
+
+  // ---- XML ----
+  const trackId = uuid(), raceId = uuid();
+  const name = (opt.name || '').trim() || t.name || 'Trackbuilder Strecke';
+  const trackXml = buildTrackXml({ trackId, name, env: opt.environment, items });
+  const raceXml = buildRaceXml({ raceId, trackId, name, laps: opt.laps, spawnInst, visits });
+  const counts = items.reduce((c, it) => (c[it.id] = (c[it.id] || 0) + 1, c), {});
+  return { trackId, raceId, trackXml, raceXml, trackFile: `${trackId}_0001.track`, raceFile: `${raceId}_0001.race`, warn, counts, visits: visits.length, name, venue: venue ? { id: venueId, name: venue.name, n: venue.obstacles.length } : null, venueId: venueId ?? null };
+}
+
+const xv = (tag, v, ind) => `${ind}<${tag}>\n${ind}  <x>${r5(v.x)}</x>\n${ind}  <y>${r5(v.y)}</y>\n${ind}  <z>${r5(v.z)}</z>\n${ind}</${tag}>\n`;
+const xq = (tag, q, ind) => `${ind}<${tag}>\n${ind}  <x>${r5(q.x)}</x>\n${ind}  <y>${r5(q.y)}</y>\n${ind}  <z>${r5(q.z)}</z>\n${ind}  <w>${r5(q.w)}</w>\n${ind}</${tag}>\n`;
+const BP_TYPE = { shape: 'TrackBlueprintFlexibleShape', flag: 'TrackBlueprintFlag', cp: 'TrackBlueprintFlexibleCheckpoint', spawn: 'TrackBlueprintSpawnpoint', spline: 'TrackBlueprintSpline' };
+
+function blueprintXml(it) {
+  const i = '    ', j = i + '  ';
+  let s = `${i}<TrackBlueprint xsi:type="${BP_TYPE[it.kind]}">\n${j}<itemID>${it.id}</itemID>\n${j}<instanceID>${it.inst}</instanceID>\n${j}<collectionID />\n`;
+  s += it.skin ? `${j}<skin>${it.skin}</skin>\n` : `${j}<skin />\n`;
+  s += xv('position', it.pos, j) + xv('rotation', it.rot, j);
+  if (it.dims) s += xv('dimensions', it.dims, j);
+  if (it.kind === 'spawn') s += `${j}<spawnpoint>\n${j}  <name />\n${j}</spawnpoint>\n`;
+  if (it.kind === 'spline') {
+    const k = j + '    ';
+    s += `${j}<splineData>\n${j}  <knots>\n`;
+    for (const kn of it.knots) {
+      s += `${j}    <KnotData>\n` + xv('position', kn.p, k + '  ') + xv('tangentIn', { x: 0, y: 0, z: -kn.L }, k + '  ') +
+        xv('tangentOut', { x: 0, y: 0, z: kn.L }, k + '  ') + xq('rotation', kn.q, k + '  ') +
+        `${k}  <tangentMode>AutoSmooth</tangentMode>\n${k}  <tension>0.5</tension>\n${j}    </KnotData>\n`;
+    }
+    s += `${j}  </knots>\n${j}</splineData>\n${j}<instantiators>\n${j}  <InstantiatorData>\n${j}    <id>${rid()}</id>\n` +
+      `${j}    <itemsToPlace>\n${j}      <ItemData>\n${j}        <itemId>DiscCone01</itemId>\n` +
+      (it.cone.skin ? `${j}        <skinId>${it.cone.skin}</skinId>\n` : '') +
+      `${j}      </ItemData>\n${j}    </itemsToPlace>\n${j}    <pattern>A</pattern>\n` +
+      xv('positionOffset', { x: 0, y: -0.025, z: 0 }, j + '    ') + xv('rotationOffset', { x: 0, y: 0, z: 0 }, j + '    ') +
+      `${j}    <SnapToGroundDist>10</SnapToGroundDist>\n${j}    <SnapToGround>false</SnapToGround>\n${j}    <AlignToGround>false</AlignToGround>\n` +
+      `${j}    <spacing>${it.cone.spacing}</spacing>\n${j}    <hidden>false</hidden>\n${j}  </InstantiatorData>\n${j}</instantiators>\n`;
+  }
+  return s + `${i}</TrackBlueprint>\n`;
+}
+
+const XML_HEAD = '<?xml version="1.0" encoding="utf-8"?>\n';
+const XMLNS = 'xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"';
+const GAME_VERSION = '1.0.6';
+
+function buildTrackXml({ trackId, name, env, items }) {
+  return XML_HEAD + `<Track ${XMLNS}>
+  <gameVersion>${GAME_VERSION}</gameVersion>
+  <localID>
+    <str>${trackId}</str>
+    <version>1</version>
+    <type>TRACK</type>
+  </localID>
+  <managedID>
+    <str />
+    <version>0</version>
+    <type>TRACK</type>
+  </managedID>
+  <name>${xesc(name)}</name>
+  <description>Konvertiert aus dem FPV-Trackbuilder</description>
+  <dependencies />
+  <containsCollectableItems>false</containsCollectableItems>
+  <environment>${xesc(env)}</environment>
+  <trackBuilderSettings>
+    <dropToGroundDistance>100</dropToGroundDistance>
+    <positionIncrements>1</positionIncrements>
+    <rotationIncrements>15</rotationIncrements>
+    <moveSpeedDrag>30</moveSpeedDrag>
+    <moveSpeedScroll>50</moveSpeedScroll>
+    <moveSpeedKeyboard>50</moveSpeedKeyboard>
+    <moveSpeedMaxMultiplier>4</moveSpeedMaxMultiplier>
+    <moveSpeedMinMultiplier>0.2</moveSpeedMinMultiplier>
+    <rotationXSensitivity>200</rotationXSensitivity>
+    <rotationYSensitivity>200</rotationYSensitivity>
+    <photomakerFOV>60</photomakerFOV>
+    <photomakerDutchAngle>0</photomakerDutchAngle>
+  </trackBuilderSettings>
+  <collections>
+    <TrackItemCollection>
+      <displayName>Default</displayName>
+      <id />
+      <color>
+        <Array>
+          <float>1</float>
+          <float>1</float>
+          <float>1</float>
+          <float>1</float>
+        </Array>
+      </color>
+      <active>true</active>
+      <collideWithCamera>true</collideWithCamera>
+    </TrackItemCollection>
+  </collections>
+  <blueprints>
+${items.map(blueprintXml).join('')}  </blueprints>
+  <hideDefaultSpawnpoint>true</hideDefaultSpawnpoint>
+</Track>
+`;
+}
+
+function buildRaceXml({ raceId, trackId, name, laps, spawnInst, visits }) {
+  const passages = visits.map((v, i) => ({ id: uuid(), cp: v.cpId, type: i === 0 ? 'Start' : 'Pass' }));
+  if (passages.length) passages.push({ id: uuid(), cp: passages[0].cp, type: 'Finish' });
+  const ps = passages.map((p, i) => `    <RaceCheckpointPassage>
+      <uniqueId>${p.id}</uniqueId>
+      <checkPointID>${p.cp}</checkPointID>
+      <checkPointSubID />
+      <passageType>${p.type}</passageType>
+      <directionality>Undefined</directionality>
+      ${i < passages.length - 1 ? `<nextPassageIDs>\n        <string>${passages[i + 1].id}</string>\n      </nextPassageIDs>` : '<nextPassageIDs />'}
+    </RaceCheckpointPassage>
+`).join('');
+  return XML_HEAD + `<Race ${XMLNS}>
+  <gameVersion>${GAME_VERSION}</gameVersion>
+  <localID>
+    <str>${raceId}</str>
+    <version>1</version>
+    <type>RACE</type>
+  </localID>
+  <managedID>
+    <str />
+    <version>0</version>
+    <type>RACE</type>
+  </managedID>
+  <name>${xesc(name)}</name>
+  <description />
+  <dependencies>
+    <dependency>
+      <str>${trackId}</str>
+      <version>1</version>
+      <type>TRACK</type>
+    </dependency>
+  </dependencies>
+  <requiredLaps>${laps}</requiredLaps>
+  <validity>Valid</validity>
+  <spawnPointID>${spawnInst}</spawnPointID>
+  <droneCompatibility>QuadCopter</droneCompatibility>
+  <checkPointPassages>
+${ps}  </checkPointPassages>
+  <enableCompetitiveFeaturesWithGameMods>false</enableCompetitiveFeaturesWithGameMods>
+</Race>
+`;
+}
+
+// ---------- Rennen (.race) ----------
+function makeLabel(text, bg, fg) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), px = 56;
+  g.font = `700 ${px}px -apple-system,BlinkMacSystemFont,sans-serif`;
+  const w = Math.ceil(g.measureText(text).width) + px * 0.8, h = px * 1.35;
+  c.width = w; c.height = h;
+  g.font = `700 ${px}px -apple-system,BlinkMacSystemFont,sans-serif`;
+  g.fillStyle = bg; g.beginPath(); g.roundRect(0, 0, w, h, h * 0.3); g.fill();
+  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 2);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const H = 0.32; sp.scale.set(H * w / h, H, 1); sp.renderOrder = 10;
+  return sp;
+}
+
+function applyRace(xmlText, fileName) {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('Die .race-Datei ist kein gültiges XML.');
+  const race = doc.documentElement;
+  if (race.localName !== 'Race') throw new Error('Keine Liftoff-Race-Datei (<Race> erwartet).');
+  if (!root) {
+    pendingRace = { xmlText, fileName };
+    $('race').innerHTML = `<h2><span class="dot" style="background:#ffe14d"></span>Rennen</h2><div class="muted">${esc(fileName)} geladen – wird angezeigt, sobald die passende .track geöffnet ist.</div>`;
+    return;
+  }
+
+  const passages = [...(child(race, 'checkPointPassages')?.children ?? [])].map(p => ({
+    id: txt(p, 'uniqueId'), cp: txt(p, 'checkPointID'), type: txt(p, 'passageType'),
+    next: [...(child(p, 'nextPassageIDs')?.children ?? [])].map(n => n.textContent.trim()),
+  }));
+  const byId = new Map(passages.map(p => [p.id, p]));
+  const order = [], seen = new Set();
+  let cur = passages.find(p => p.type === 'Start') ?? passages[0];
+  while (cur && !seen.has(cur.id)) { order.push(cur); seen.add(cur.id); cur = byId.get(cur.next[0]); }
+
+  const warn = [];
+  const dep = [...(child(race, 'dependencies')?.children ?? [])].map(d => ({ str: txt(d, 'str'), version: txt(d, 'version'), type: txt(d, 'type') }))
+    .find(d => d.type === 'TRACK');
+  if (dep && trackLocalId && dep.str !== trackLocalId) warn.push(`Dieses Rennen gehört zu einer anderen Strecke (${dep.str}).`);
+  else if (dep && trackVersion && dep.version !== trackVersion) warn.push(`Rennen wurde für Strecken-Version ${dep.version} erstellt, geladen ist Version ${trackVersion}.`);
+
+  // Hauptweg nummerieren (S, 1, 2, …, Z), Abzweigungen als Alternativen (12a/12b …)
+  const labelOf = new Map(), mainIdx = new Map(order.map((p, i) => [p.id, i]));
+  let num = 0;
+  const numAt = order.map(p => (p.type === 'Pass' ? ++num : num));
+  order.forEach((p, i) => labelOf.set(p.id, p.type === 'Start' ? 'S' : p.type === 'Finish' ? 'Z' : String(numAt[i])));
+  const alts = [];
+  order.forEach((p, i) => {
+    for (let k = 1; k < p.next.length; k++) {
+      const chain = [], vis = new Set();
+      let c = byId.get(p.next[k]);
+      while (c && !mainIdx.has(c.id) && !vis.has(c.id)) { chain.push(c); vis.add(c.id); if (c.next.length > 1) warn.push('Verschachtelte Abzweigung – nur der erste Weg darin wird angezeigt.'); c = byId.get(c.next[0]); }
+      const letter = String.fromCharCode(97 + k);
+      chain.forEach((q, j) => labelOf.set(q.id, q.type === 'Finish' ? 'Z' : `${numAt[i] + j + 1}${letter}`));
+      const joinIdx = c ? mainIdx.get(c.id) : order.length;
+      for (let m = i + 1; m < joinIdx; m++) { const l = labelOf.get(order[m].id); if (/^\d+$/.test(l)) labelOf.set(order[m].id, l + 'a'); }
+      alts.push([p, ...chain, ...(c ? [c] : [])]);
+    }
+  });
+  const unreachable = passages.filter(p => !labelOf.has(p.id)).length;
+  if (unreachable) warn.push(`${unreachable} Durchflug/Durchflüge nicht vom Start aus erreichbar.`);
+
+  // Anzeige neu aufbauen
+  raceGroup.clear();
+  for (const { info } of cpObjects.values()) delete info.race;
+  root.updateMatrixWorld(true);
+  const labels = new Map();
+  const centerOf = (p) => { const cp = cpObjects.get(p.cp); return cp ? new THREE.Box3().setFromObject(cp.obj).getCenter(new THREE.Vector3()) : null; };
+  let missing = 0;
+  for (const p of passages) {
+    const lbl = labelOf.get(p.id); if (!lbl) continue;
+    if (!cpObjects.has(p.cp)) { missing++; continue; }
+    if (!labels.has(p.cp)) labels.set(p.cp, []);
+    if (!labels.get(p.cp).includes(lbl)) labels.get(p.cp).push(lbl);
+  }
+  if (missing) warn.push(`${missing} Checkpoint(s) aus dem Rennen fehlen in der Strecke.`);
+  const pts = order.map(centerOf).filter(Boolean);
+
+  for (const [cpId, list] of labels) {
+    const { obj, info } = cpObjects.get(cpId);
+    const box = new THREE.Box3().setFromObject(obj);
+    const text = list.join(' · ');
+    const isSF = list.includes('S') || list.includes('Z');
+    const sp = makeLabel(text, isSF ? '#2fbf5b' : '#ffe14d', isSF ? '#ffffff' : '#1a1a1a');
+    sp.position.set((box.min.x + box.max.x) / 2, box.max.y + 0.25, (box.min.z + box.max.z) / 2);
+    raceGroup.add(sp);
+    info.race = `Rennen: ${text}`;
+  }
+  const arrowGeo = new THREE.ConeGeometry(0.07, 0.22, 10);
+  const drawPath = (P, color) => {
+    if (P.length < 2) return;
+    raceGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(P),
+      mat('raceline' + color, () => new THREE.LineBasicMaterial({ color, transparent: true, opacity: .85 }))));
+    const arrowMat = mat('racearrow' + color, () => new THREE.MeshBasicMaterial({ color }));
+    for (let i = 0; i < P.length - 1; i++) {
+      const d = P[i + 1].clone().sub(P[i]);
+      if (d.length() < 0.6) continue;
+      const a = new THREE.Mesh(arrowGeo, arrowMat);
+      a.position.copy(P[i]).addScaledVector(d, 0.5);
+      a.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+      raceGroup.add(a);
+    }
+  };
+  drawPath(pts, 0xffe14d);
+  for (const alt of alts) drawPath(alt.map(centerOf).filter(Boolean), 0xff9a3c);
+
+  const passes = order.filter(p => p.type === 'Pass').length;
+  $('race').innerHTML = `<h2><span class="dot" style="background:#ffe14d"></span>Rennen<span class="sub">${esc(txt(race, 'name') || '–')}</span></h2>
+    <div class="stats">
+      <div class="stat"><b>${esc(txt(race, 'requiredLaps') || '–')}</b><span>Runden</span></div>
+      <div class="stat"><b>${passes}</b><span>Durchflüge</span></div>
+      <div class="stat"><b>${alts.length}</b><span>Gabelungen</span></div>
+    </div>
+    <div class="muted" style="margin-top:10px">Pro Runde ${passes} Durchflüge plus Start/Ziel (<b style="color:#37d67a">S·Z</b>).${alts.length ? ' Gelb = Hauptweg (a), orange = Alternative (b).' : ''}</div>
+    ${warn.length ? `<div class="callout warn">${warn.map(esc).join('<br>')}</div>` : ''}`;
+  const cnt = $('toggles').querySelector('input[data-cat="race"]')?.closest('.tg').querySelector('.cnt');
+  if (cnt) cnt.textContent = labelOf.size;
+  const cb = $('toggles').querySelector('input[data-cat="race"]');
+  if (cb) raceGroup.visible = cb.checked;
+}
+
+// ---------- UI ----------
+const $ = (id) => document.getElementById(id);
+const showErr = (msg) => { $('err').textContent = msg; if (msg) { document.body.classList.remove('empty'); document.body.classList.remove('noside'); } };
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const dimFmt = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v)));
+
+function renderInfo(track, fileName, stats, catCount, unknown) {
+  const managed = txt(child(track, 'managedID'), 'str');
+  const local = child(track, 'localID');
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const parts = Object.values(stats).reduce((a, b) => a + b, 0);
+  document.body.classList.remove('empty');
+  $('filename').textContent = fileName; $('filechip').title = fileName; $('filechip').classList.add('on');
+  $('info').innerHTML = `<h2><span class="dot" style="background:var(--acc)"></span>Strecke<span class="sub">${esc(txt(track, 'name') || '–')}</span></h2>
+    <div class="stats">
+      <div class="stat"><b>${parts}</b><span>Bauteile</span></div>
+      <div class="stat"><b>${catCount.checkpoints || 0}</b><span>Checkpoints</span></div>
+      <div class="stat"><b class="sm">${dimFmt(size.x)} × ${dimFmt(size.z)}</b><span>Fläche in m</span></div>
+    </div>
+    <dl>
+      <dt>Umgebung</dt><dd>${esc(txt(track, 'environment') || '–')}</dd>
+      <dt>Höhe</dt><dd>${f(size.y)} m</dd>
+      <dt>Version</dt><dd>${esc(txt(local, 'version') || '–')} · Spiel ${esc(txt(track, 'gameVersion') || '–')}</dd>
+      <dt>Workshop</dt><dd>${/^\d+$/.test(managed) ? `<a href="https://steamcommunity.com/sharedfiles/filedetails/?id=${managed}" target="_blank" rel="noopener">${managed} ↗</a>` : 'lokal'}</dd>
+    </dl>`;
+
+  $('toggles').innerHTML = '<h2>Ebenen</h2>' + Object.entries(CATS).map(([k, c]) =>
+    `<label class="tg" data-k="${k}"><span class="switch"><input type="checkbox" data-cat="${k}" checked><i></i></span><span class="sw" style="background:#${c.color.toString(16).padStart(6, '0')}"></span>${c.label}<span class="cnt">${catCount[k] || 0}</span></label>`).join('');
+  $('toggles').querySelectorAll('input').forEach(cb => cb.onchange = () => {
+    groups[cb.dataset.cat].visible = cb.checked;
+    cb.closest('.tg').classList.toggle('off', !cb.checked);
+  });
+
+  const rows = Object.entries(stats).sort((a, b) => b[1] - a[1])
+    .map(([id, n]) => `<tr><td class="${unknown.has(id) ? 'unk' : ''}">${esc(id)}</td><td>${n}</td></tr>`).join('');
+  $('stats').innerHTML = `<details><summary>Bauteil-Liste (${Object.keys(stats).length} Typen)</summary><div class="in"><table>${rows}</table>` +
+    (unknown.size ? `<div class="muted" style="margin-top:8px">Orange: Modell ist nicht bekannt und wird als Platzhalter gezeichnet (Größe geschätzt).</div>` : '') + '</div></details>';
+}
+
+function topView() {
+  const box = new THREE.Box3().setFromObject(root ?? scene);
+  if (box.isEmpty()) return;
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const r = Math.max(s.z, s.x / camera.aspect) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  controls.target.copy(c);
+  camera.position.set(c.x, box.max.y + r * 1.08, c.z + 0.001);
+  controls.update();
+}
+
+function frameAll() {
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty()) return;
+  const c = box.getCenter(new THREE.Vector3());
+  const r = box.getSize(new THREE.Vector3()).length() / 2;
+  controls.target.copy(c);
+  camera.position.copy(c).add(new THREE.Vector3(1, 0.9, 1).normalize().multiplyScalar(r * 1.6));
+  controls.update();
+}
+
+let tbJson = null, tbName = '', lastConv = null;
+const convOpt = { name: '', rotate: 90, lights: true, path: true, field: true, laps: 3, thickness: 0.06, flagWidth: 3.5, flagHeight: 3, environment: 'InTransit_Empty' };
+
+const isRaceFile = (text, name) => /\.race$/i.test(name) || /<Race[\s>]/.test(text.slice(0, 600));
+
+function load(text, name) {
+  try {
+    if (/\.json$/i.test(name) || text.trimStart().startsWith('{')) {
+      tbJson = JSON.parse(text); tbName = name; convOpt.name = '';
+      runConvert();
+    } else if (isRaceFile(text, name)) {
+      applyRace(text, name);
+    } else {
+      tbJson = null; lastConv = null; $('conv').innerHTML = '';
+      build(text, name);
+      if (pendingRace) { const r = pendingRace; pendingRace = null; applyRace(r.xmlText, r.fileName); }
+    }
+  } catch (e) { showErr(e.message); console.error(e); }
+}
+
+async function loadFiles(files) {
+  showErr('');
+  const list = await Promise.all([...files].map(async f => ({ name: f.name, text: await f.text() })));
+  list.sort((a, b) => isRaceFile(a.text, a.name) - isRaceFile(b.text, b.name)); // Strecken zuerst, dann Rennen
+  for (const it of list) load(it.text, it.name);
+}
+
+function runConvert() {
+  lastConv = convertTrackbuilder(tbJson, convOpt);
+  build(lastConv.trackXml, lastConv.trackFile);
+  applyRace(lastConv.raceXml, lastConv.raceFile);
+  renderConvPanel();
+}
+
+function download(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- Minimaler ZIP-Writer (ohne Kompression) ----------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+const crc32 = (bytes) => { let c = 0xFFFFFFFF; for (const b of bytes) c = CRC_TABLE[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+
+function makeZip(entries) { // [{ name, text? }] – Name mit "/" am Ende = Ordner
+  const enc = new TextEncoder(), local = [], central = [];
+  const d = new Date();
+  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  let offset = 0;
+  for (const e of entries) {
+    const name = enc.encode(e.name), data = enc.encode(e.text ?? ''), isDir = e.name.endsWith('/');
+    const crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+    local.push(lh, name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 0x031E, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint32(38, isDir ? ((0o40755 << 16) | 0x10) >>> 0 : (0o100644 << 16) >>> 0, true);
+    ch.setUint32(42, offset, true);
+    central.push(ch, name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((n, p) => n + p.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...local, ...central, end], { type: 'application/zip' });
+}
+
+function liftoffZip(c) {
+  return makeZip([
+    { name: 'Tracks/' }, { name: `Tracks/${c.trackId}/` }, { name: `Tracks/${c.trackId}/${c.trackFile}`, text: c.trackXml },
+    { name: 'Races/' }, { name: `Races/${c.raceId}/` }, { name: `Races/${c.raceId}/${c.raceFile}`, text: c.raceXml },
+  ]);
+}
+const zipName = (c) => (c.name.replace(/[^\p{L}\p{N} _.-]+/gu, '').trim().replace(/\s+/g, '_') || 'strecke') + '_liftoff.zip';
+
+const sw = (id, on, label, sub = '') =>
+  `<label class="inline" for="${id}"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><i></i></span></label>`;
+
+function renderConvPanel() {
+  const c = lastConv;
+  const t = tbJson.track ?? tbJson;
+  const jsonName = t.name || 'Trackbuilder Strecke';
+  const nGates = (t.gates ?? []).length;
+  const open = $('conv').querySelector('details.adv')?.open ?? false;
+  const howOpen = $('conv').querySelector('details.how')?.open ?? false;
+  $('conv').innerHTML = `<h2><span class="dot" style="background:var(--ok)"></span>Export für Liftoff<span class="sub" title="${esc(tbName)}">${esc(tbName)}</span></h2>
+    <label class="field"><span>Name der Strecke</span><input type="text" id="o-name" maxlength="80" placeholder="${esc(jsonName)}" value="${esc(convOpt.name || jsonName)}"></label>
+    <div class="inline"><span>Ausrichtung<small>Strecke um die Feldmitte drehen</small></span><span class="seg" role="radiogroup" aria-label="Ausrichtung">${[0, 90, 180, 270].map(a =>
+      `<label><input type="radio" name="o-rot" value="${a}" ${convOpt.rotate === a ? 'checked' : ''}><span>${a}°</span></label>`).join('')}</span></div>
+    <label class="inline" for="o-laps"><span>Runden</span><input type="number" id="o-laps" min="1" max="99" value="${convOpt.laps}"></label>
+    <h3>Elemente</h3>
+    ${sw('o-lights', convOpt.lights, 'Lichtschläuche', 'Leuchtende Rahmen an den Gates')}
+    ${sw('o-path', convOpt.path, 'Flugpfad', 'Orange Hütchen entlang der Ideallinie')}
+    ${sw('o-field', convOpt.field, 'Feldgrenze', 'Rote Hütchen am Feldrand')}
+    <div class="venue">${c.venue
+      ? `<b>Halle „${esc(c.venue.name)}“</b><span>${c.venue.n} Säulen werden als Blöcke übernommen, der Flugpfad weicht ihnen aus.</span>`
+      : c.venueId
+        ? `<b>Halle „${esc(c.venueId)}“ unbekannt</b><span>Keine Säulen übernommen.</span>`
+        : `<b>Keine Halle gesetzt</b><span>In der JSON steht keine venueId – keine Säulen.</span>`}</div>
+    <details class="adv"${open ? ' open' : ''}><summary>Erweitert</summary><div class="in">
+      <label class="inline" for="o-th"><span>Rohrstärke<small>Gate-Rahmen in Metern</small></span><input type="number" id="o-th" min="0.02" max="0.3" step="0.01" value="${convOpt.thickness}"></label>
+      <div class="inline"><span>Fahnen-Feld<small>Breite × Höhe in Metern</small></span><span class="pair"><input type="number" id="o-fw" aria-label="Breite" min="0.5" max="10" step="0.5" value="${convOpt.flagWidth}"><input type="number" id="o-fh" aria-label="Höhe" min="0.5" max="10" step="0.5" value="${convOpt.flagHeight}"></span></div>
+      <label class="field" style="margin-top:6px"><span>Umgebung (Liftoff-Level)</span><input type="text" id="o-env" value="${esc(convOpt.environment)}"></label>
+    </div></details>
+    ${c.warn.length ? `<div class="callout warn">${c.warn.map(esc).join('<br>')}</div>` : ''}
+    <button class="btn download" id="dl-zip"><span>ZIP für Liftoff herunterladen</span><small>${esc(zipName(c))} · ${nGates} Gates · ${convOpt.laps} ${convOpt.laps === 1 ? 'Runde' : 'Runden'}</small></button>
+    <details class="how"${howOpen ? ' open' : ''}><summary>So kommt die Strecke ins Spiel</summary><div class="in"><ol class="steps">
+      <li><b>ZIP entpacken</b> – darin liegen die Ordner <code>Tracks</code> und <code>Races</code>.</li>
+      <li><b>Beide Ordner</b> in den Liftoff-Spielordner kopieren und mit den vorhandenen zusammenführen.<br>macOS: <code>~/Library/Application Support/Steam/steamapps/common/Liftoff Micro Drones/Liftoff Micro Drones.app/Contents/</code><br><span class="muted">Finder: Rechtsklick auf die App → „Paketinhalt zeigen“. Nicht in den Workshop-Ordner legen.</span></li>
+      <li><b>Liftoff neu starten.</b></li>
+    </ol></div></details>`;
+  const re = () => {
+    convOpt.name = $('o-name').value.trim() === jsonName ? '' : $('o-name').value.trim();
+    convOpt.lights = $('o-lights').checked; convOpt.path = $('o-path').checked; convOpt.field = $('o-field').checked;
+    convOpt.rotate = parseInt($('conv').querySelector('input[name=o-rot]:checked')?.value) || 0;
+    convOpt.laps = Math.max(1, parseInt($('o-laps').value) || 3);
+    convOpt.thickness = Math.min(0.3, Math.max(0.02, parseFloat($('o-th').value) || 0.06));
+    convOpt.flagWidth = Math.min(10, Math.max(0.5, parseFloat($('o-fw').value) || 3.5));
+    convOpt.flagHeight = Math.min(10, Math.max(0.5, parseFloat($('o-fh').value) || 3));
+    convOpt.environment = $('o-env').value.trim() || 'InTransit_Empty';
+    const cam = camera.position.clone(), tgt = controls.target.clone();
+    try { runConvert(); } catch (e) { showErr(e.message); }
+    camera.position.copy(cam); controls.target.copy(tgt); controls.update(); // Ansicht beim Ändern nicht zurücksetzen
+  };
+  $('conv').querySelectorAll('input[name=o-rot]').forEach(r => { r.onchange = () => { re(); frameAll(); }; });
+  for (const id of ['o-name', 'o-lights', 'o-path', 'o-field', 'o-laps', 'o-th', 'o-fw', 'o-fh', 'o-env']) { if ($(id)) $(id).onchange = re; }
+  $('filename').textContent = tbName; $('filechip').title = tbName;
+  $('dl-zip').onclick = () => download(liftoffZip(c), zipName(c));
+}
+
+for (const id of ['file', 'file2']) $(id).onchange = (e) => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; };
+addEventListener('dragover', (e) => { e.preventDefault(); if ([...(e.dataTransfer?.types ?? [])].includes('Files')) $('drop').style.display = 'flex'; });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').style.display = 'none'; });
+addEventListener('drop', async (e) => {
+  e.preventDefault(); $('drop').style.display = 'none';
+  if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
+});
+$('sideBtn').onclick = () => document.body.classList.toggle('noside');
+$('fitBtn').onclick = () => frameAll();
+$('topBtn').onclick = () => topView();
+$('helpBtn').onclick = () => $('helpDlg').showModal();
+$('helpClose').onclick = () => $('helpDlg').close();
+$('helpDlg').addEventListener('click', (e) => { if (e.target === $('helpDlg')) $('helpDlg').close(); });
+addEventListener('keydown', (e) => {
+  if (e.target.closest?.('input, textarea, select, dialog') || e.metaKey || e.ctrlKey || e.altKey || !root) return;
+  if (e.key === 'f' || e.key === 'F') frameAll();
+  if (e.key === 't' || e.key === 'T') topView();
+});
+
+// ?track=<url> lädt eine Datei direkt (nur bei Auslieferung über einen Webserver)
+const params = new URLSearchParams(location.search);
+const fetchText = (u) => fetch(u).then(r => { if (!r.ok) throw new Error(r.status + ' ' + r.statusText); return r.text(); });
+(async () => {
+  try {
+    for (const key of ['track', 'race']) { const u = params.get(key); if (u) load(await fetchText(u), u.split('/').pop()); }
+  } catch (e) { showErr('Laden fehlgeschlagen: ' + e.message); }
+})();
+
+// ---------- Hover-Info & Doppelklick ----------
+const ray = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+const tip = $('tip');
+function pick(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  return ray.intersectObjects(pickables.filter(o => { let p = o; while (p) { if (!p.visible) return false; p = p.parent; } return true; }), false)[0];
+}
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.buttons) { tip.style.display = 'none'; return; }
+  const hit = pick(e);
+  if (!hit) { tip.style.display = 'none'; return; }
+  const u = hit.object.userData;
+  let s = `${u.id}\n${u.type}${u.skin ? ' · ' + u.skin : ''}`;
+  if (u.pos) s += `\nPosition  ${fv(u.pos)}\nRotation  ${fv(u.rotDeg)}`;
+  if (u.dims) s += `\nGröße     ${fv(u.dims)}`;
+  if (u.extra) s += '\n' + u.extra;
+  if (u.instance) s += `\nID        ${u.instance}`;
+  if (u.race) s += `\n${u.race}`;
+  tip.textContent = s;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+});
+renderer.domElement.addEventListener('dblclick', (e) => { const hit = pick(e); if (hit) controls.target.copy(hit.point); });
+
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>
