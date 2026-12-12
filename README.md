@@ -1,14 +1,14 @@
 # Liftoff Track Converter
 
-Wandelt Strecken aus dem **FPV-Trackbuilder** (JSON-Export) in eigene Strecken für
-**Liftoff: Micro Drones** um und zeigt Liftoff-Strecken (`.track` / `.race`) im Browser in 3D an.
+Wandelt Strecken aus dem [**FPV-Trackbuilder**](https://fpvtrackeditor.com/) (JSON-Export) in eigene Strecken für
+[**Liftoff: Micro Drones**](https://www.liftoff-game.com/our-products/liftoff-micro-drones) um und zeigt Liftoff-Strecken (`.track` / `.race`) im Browser in 3D an.
 
 Alles läuft lokal im Browser. Es wird nichts hochgeladen, es gibt keinen Server und keinen Build-Schritt.
 Die ganze App ist eine einzige Datei: `index.html`.
 
 ## Benutzung
 
-1. Im Trackbuilder die Strecke als `.json` exportieren.
+1. Im [Trackbuilder](https://fpvtrackeditor.com/) die Strecke als `.json` exportieren.
 2. Die Seite öffnen und die Datei hineinziehen oder über **Datei öffnen** laden.
 3. Name, Runden und Elemente einstellen und die **ZIP** herunterladen.
 4. ZIP entpacken. Die Ordner `Tracks` und `Races` in den Liftoff-Spielordner kopieren
