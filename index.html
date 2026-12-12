@@ -185,8 +185,8 @@
 </style>
 <script type="importmap">
 { "imports": {
-  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
 } }
 </script>
 </head>
@@ -294,6 +294,9 @@ const camera = new THREE.PerspectiveCamera(55, 1, 0.02, 600);
 camera.position.set(25, 20, 25);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+// Zoom begrenzen: Kamera fliegt nie ins Unendliche und bleibt im Nebelbereich (60–160) nah genug, dass die Strecke sichtbar bleibt.
+controls.minDistance = 0.3;
+controls.maxDistance = 110;
 
 scene.add(new THREE.HemisphereLight(0xdde6ff, 0x30281e, 1.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.5);
